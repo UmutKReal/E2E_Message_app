@@ -1,0 +1,23 @@
+# --- IntelliJ IDEA (JetBrains) ---
+# IDE ayarlarını yoksay (Herkesin ayarı farklıdır)
+.idea/
+*.iws
+*.iml
+*.ipr
+out/
+
+# --- Java Compiled Files ---
+# Derlenmiş .class dosyalarını yoksay
+*.class
+bin/
+
+# --- PROJE ÖZEL DOSYALARI (KRİTİK) ---
+# 1. Veritabanı dosyası github'a gitmemeli (Local test verileri)
+*.db
+chat.db
+
+# 2. GÜVENLİK: RSA Anahtar dosyaları ASLA gitmemeli!
+# Herkes kendi bilgisayarında kendi anahtarını üretmeli.
+*.key
+
+# --- Kütüphaneler (Opsiyonel) ---
