@@ -8,7 +8,8 @@ import java.util.HashMap;
 public class Client {
     // Kullanıcıların Public Key'lerini saklayan hafıza
     private static Map<String, BigInteger[]> keyDirectory = new HashMap<>();
-
+    // Sadece tanım kalsın, içi boş olsun. Sunucu dolduracak.
+    private static Map<String, String[]> groupDefinitions = new HashMap<>();
     private static RSA rsa;
     private static String myUsername;
 
@@ -79,7 +80,20 @@ public class Client {
                             keyDirectory.put(user, new BigInteger[]{n, e});
                             continue;
                         }
+                        // --- YENİ EKLENEN KISIM: GRUP GÜNCELLEMESİ ---
+                        if (sender.equals("GROUP_UPDATE")) {
+                            // Gelen format: "engineers:umut,muhammet,ali"
+                            String[] mainParts = content.split(":", 2);
+                            String groupName = mainParts[0];
+                            String memberString = mainParts[1];
 
+                            // Virgülle ayrılmış üyeleri diziye çevir
+                            String[] members = memberString.split(",");
+
+                            groupDefinitions.put(groupName, members);
+                            // System.out.println("(Bilgi: " + groupName + " grubu güncellendi.)");
+                            continue;
+                        }
                         // SERVER MESAJI
                         if (sender.equals("SERVER")) {
                             System.out.println("\n--- [SUNUCU BİLDİRİMİ] ---");
@@ -103,13 +117,49 @@ public class Client {
             });
             listenerThread.start();
 
-            // --- MESAJ GÖNDERME DÖNGÜSÜ ---
+            // --- MESAJ GÖNDERME DÖNGÜSÜ (FİNAL VERSİYON) ---
             while (true) {
                 System.out.print("> ");
                 String input = scanner.nextLine();
 
                 if (input.equalsIgnoreCase("/exit")) {
                     break;
+                }
+
+                if (input.equalsIgnoreCase("/help")) {
+                    printHelp();
+                }
+
+                // --- YENİ KOMUT: GRUPLARI LİSTELE ---
+                if (input.equalsIgnoreCase("/groups")) {
+                    System.out.println("\n=== GRUP LİSTESİ VE ÜYELER ===");
+                    if (groupDefinitions.isEmpty()) {
+                        System.out.println(">> Henüz tanımlı grup yok.");
+                    } else {
+                        for (Map.Entry<String, String[]> entry : groupDefinitions.entrySet()) {
+                            String groupName = entry.getKey();
+                            String[] members = entry.getValue();
+
+                            // Diziyi güzel bir stringe çevir: [ali, veli] -> "ali, veli"
+                            String memberList = String.join(", ", members);
+
+                            System.out.println("Grup: " + groupName);
+                            System.out.println("Üyeler: " + memberList);
+                            System.out.println("-----------------------------");
+                        }
+                    }
+                    continue;
+                }
+
+                // --- EKSTRA KOMUT: KAYITLI KİŞİLERİ LİSTELE ---
+                if (input.equalsIgnoreCase("/users")) {
+                    System.out.println("\n=== REHBERDEKİ KİŞİLER (ANAHTARI OLANLAR) ===");
+                    for (String user : keyDirectory.keySet()) {
+                        if(user.equals(myUsername)) System.out.print(user + " (Siz), ");
+                        else System.out.print(user + ", ");
+                    }
+                    System.out.println("\n-----------------------------");
+                    continue;
                 }
 
                 if (input.startsWith("@")) {
@@ -120,23 +170,67 @@ public class Client {
                         continue;
                     }
 
-                    String target = parts[0].substring(1);
-                    String message = parts[1];
-                    String encryptedMsg = "";
+                    String target = parts[0].substring(1); // @ işaretini at
+                    String rawMessage = parts[1];
 
-                    BigInteger[] targetKey = keyDirectory.get(target);
+                    // KİMLERE GİDECEK? LİSTEYİ HAZIRLA
+                    // Map<KullanıcıAdı, GörünürMesajPrefixi>
+                    Map<String, String> dispatchList = new HashMap<>();
 
-                    if (targetKey != null) {
-                        // Hedefin anahtarı var -> E2EE
-                        encryptedMsg = RSA.encrypt(message, targetKey[0], targetKey[1]);
-                    } else {
-                        // Grup veya anahtar yok -> Basit Şifreleme (Kendi anahtarımızla)
-                        encryptedMsg = RSA.encrypt(message, rsa.getPublicKeyN(), rsa.getPublicKeyE());
+                    // 1. SENARYO: HERKESE (@everyone)
+                    if (target.equalsIgnoreCase("everyone")) {
+                        for (String user : keyDirectory.keySet()) {
+                            if (!user.equals(myUsername)) {
+                                dispatchList.put(user, "[Duyuru] ");
+                            }
+                        }
+                        System.out.println(">> Mesaj tüm sisteme dağıtılıyor...");
+                    }
+                    // 2. SENARYO: GRUBA (@gamers)
+                    else if (groupDefinitions.containsKey(target)) {
+                        String[] members = groupDefinitions.get(target);
+                        for (String member : members) {
+                            if (!member.equals(myUsername)) {
+                                // Mesajın başına grup adını ekliyoruz ki alan kişi anlasın
+                                dispatchList.put(member, "[Grup: " + target + "] ");
+                            }
+                        }
+                        System.out.println(">> Mesaj '" + target + "' grubuna dağıtılıyor...");
+                    }
+                    // 3. SENARYO: TEK KİŞİYE (@enes)
+                    else if (keyDirectory.containsKey(target)) {
+                        dispatchList.put(target, ""); // Prefix yok, özel mesaj
+                    }
+                    // 4. HATA SENARYOSU: KİMSE YOK
+                    else {
+                        System.out.println("!!! HATA: '" + target + "' adında bir kullanıcı veya grup bulunamadı.");
+                        System.out.println("    Mevcut Gruplar: " + groupDefinitions.keySet());
+                        System.out.println("    Mevcut Kişiler: " + keyDirectory.keySet());
+                        continue; // Döngü başına dön
                     }
 
-                    out.writeObject(target);
-                    out.writeObject(encryptedMsg);
-                    out.flush();
+                    // LİSTEDEKİ HERKES İÇİN TEK TEK ŞİFRELE VE YOLLA
+                    for (Map.Entry<String, String> entry : dispatchList.entrySet()) {
+                        String receiver = entry.getKey();
+                        String prefix = entry.getValue();
+                        String finalMessageContent = prefix + rawMessage;
+
+                        BigInteger[] receiverKey = keyDirectory.get(receiver);
+
+                        if (receiverKey != null) {
+                            // KRİTİK NOKTA: Alıcının kendi anahtarıyla şifrele
+                            String encryptedMsg = RSA.encrypt(finalMessageContent, receiverKey[0], receiverKey[1]);
+
+                            // Sunucuya TEKİL mesaj olarak yolla.
+                            // Sunucu bunu normal bir mesaj sanacak ama sorun değil, önemli olan şifrenin çözülmesi.
+                            out.writeObject(receiver);
+                            out.writeObject(encryptedMsg);
+                            out.flush();
+                        } else {
+                            System.out.println("UYARI: " + receiver + " için anahtar bulunamadı (Offline olabilir veya hiç karşılaşmadınız).");
+                        }
+                    }
+
                 } else {
                     System.out.println("HATA: Mesajlar '@' ile başlamalıdır.");
                     printHelp();
@@ -157,7 +251,9 @@ public class Client {
         System.out.println("1. Herkese Mesaj:   @everyone Merhaba arkadaşlar");
         System.out.println("2. Gruba Mesaj:     @engineers Toplantı var mı?");
         System.out.println("3. Kişiye Mesaj:    @enes Akşam geliyor musun?");
-        System.out.println("4. Çıkış:           /exit");
+        System.out.println("4. Grupları Gör:    /groups  <-- YENİ");
+        System.out.println("5. Kişileri Gör:    /users   <-- YENİ");
+        System.out.println("6. Çıkış:           /exit");
         System.out.println("------------------\n");
     }
 }

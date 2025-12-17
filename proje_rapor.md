@@ -1,115 +1,108 @@
-# Java Güvenli Mesajlaşma Uygulaması (End-to-End Encryption)
+# 🔐 Java Secure E2EE Messaging App
 
-Bu proje, Java Socket programlama kullanılarak geliştirilmiş, veritabanı destekli ve uçtan uca şifreleme (E2EE) prensiplerine dayalı bir mesajlaşma uygulamasıdır.
+Bu proje, **Java Socket Programlama** kullanılarak geliştirilmiş, çok kanallı (multi-threaded), veritabanı destekli ve **Uçtan Uca Şifreleme (End-to-End Encryption)** prensiplerine dayalı güvenli bir mesajlaşma uygulamasıdır.
 
-## 🚀 Mevcut ve Çalışan Özellikler
+Merkezi bir sunucu mimarisine sahip olmasına rağmen, mesaj içerikleri sunucu tarafından **okunamaz**.
 
-Aşağıdaki özelliklerin tamamı test edilmiş ve çalışır durumdadır:
+## Proje Özeti ve Temel Özellikler
 
-### 1. Ağ İletişimi (Socket Programming)
-* **TCP Tabanlı Bağlantı:** Sunucu (Server) ve İstemci (Client) arasında kesintisiz veri akışı.
-* **Çoklu İstemci Desteği:** Sunucu, Thread yapısı sayesinde aynı anda birden fazla kullanıcıya hizmet verebilir.
+Uygulama; güvenli iletişim, grup yönetimi, veri bütünlüğü ve çevrimdışı erişim üzerine kurgulanmıştır.
 
-### 2. Kriptografi ve Güvenlik
-* **Manuel RSA İmplementasyonu:** Hazır kütüphane yerine `BigInteger` kullanılarak yazılmış özgün RSA algoritması ($m^e \pmod n$).
-* **Uçtan Uca Şifreleme (E2EE):**
-    * Mesajlar göndericinin cihazında, alıcının **Public Key**'i ile şifrelenir.
-    * Sunucu üzerinden şifreli geçer (Sunucu mesajı okuyamaz).
-    * Sadece alıcı kendi **Private Key**'i ile mesajı çözebilir.
-* **Anahtar Kalıcılığı (Key Persistence):** Kullanıcı uygulamayı kapatsa bile anahtarlar `.key` dosyasında saklanır. Böylece çevrimdışı (offline) gönderilen mesajlar, kullanıcı geri döndüğünde çözülebilir.
+### 1. Ağ ve İletişim Altyapısı
+* **TCP/IP Socket Bağlantısı:** Sunucu ve istemciler arasında kesintisiz veri akışı.
+* **Multi-Threaded Server:** `ClientHandler` yapısı sayesinde sunucu, eş zamanlı kullanıcılara hizmet verebilir.
+* **Store & Forward Mimarisi:** Alıcı çevrimdışıysa mesaj kaybolmaz, sunucuda şifreli olarak bekletilir.
+
+### 2. Kriptografi ve Güvenlik (Custom RSA)
+* **Özgün RSA Algoritması:** Hazır kütüphaneler yerine `BigInteger` kullanılarak matematiksel tabanlı manuel RSA ($m^e \pmod n$) implementasyonu.
+* **Uçtan Uca Şifreleme (E2EE):** Mesajlar göndericinin cihazında, alıcının **Public Key**'i ile şifrelenir.
+* **Anahtar Kalıcılığı:** Kullanıcı oturumu kapattığında anahtarlar `.key` dosyalarında saklanır.
 
 ### 3. Veritabanı ve Loglama (SQLite)
-* **Kullanıcı Kaydı:** Kullanıcıların Public Key'leri veritabanında (`users` tablosu) saklanır.
-* **Mesaj Hash Loglama:** Mesajların içeriği değil, güvenlik kanıtı olarak **SHA-256 Hash**'leri `message_logs` tablosuna tarih etiketiyle kaydedilir.
-* **Offline Mesaj Kuyruğu:** Çevrimdışı kullanıcılara gönderilen şifreli mesajlar `offline_queue` tablosunda bekletilir.
-
-### 4. Mesajlaşma Senaryoları
-* **1-e-1 Anlık Mesajlaşma:** `@kullanici mesaj` formatı ile anlık güvenli iletişim.
-* **Offline Mesajlaşma:** Hedef kullanıcı kapalıyken gönderilen mesajlar veritabanına kaydedilir. Kullanıcı giriş yaptığı anda ("Siz yokken gelen mesajlar") otomatik iletilir ve şifresi başarıyla çözülür.
+* **Kullanıcı ve Grup Yönetimi:** Kullanıcılar, gruplar ve grup üyelikleri ilişkisel tablolarla yönetilir.
+* **Metadata Loglama:** Gizlilik gereği mesaj içerikleri **saklanmaz**. Sadece gönderim kanıtı olarak mesajın Hash değeri, gönderici ve hedef tipi (`USER`, `GROUP`, `ALL`) loglanır.
+* **Offline Kuyruğu:** Çevrimdışı kullanıcılara giden mesajlar `offline_queue` tablosunda şifreli olarak depolanır.
 
 ---
 
-## 🛠 Teknik Mimari ve Dosya Yapısı
+## Teknik Mimari ve Sınıf Yapısı
 
-Proje 4 ana sınıftan oluşmaktadır:
+Proje 4 ana bileşenden oluşmaktadır:
 
-### 1. `RSA.java`
-* Matematiksel şifreleme motorudur.
-* Anahtar çifti üretimi (Key Generation).
-* Şifreleme (`encrypt`) ve Şifre Çözme (`decrypt`) fonksiyonlarını barındırır.
-* `Serializable` yapısı sayesinde anahtarlar dosyaya yazılabilir.
-
-### 2. `DatabaseManager.java`
-* SQLite veritabanı bağlantısını yönetir.
-* Tablo oluşturma (Schema) işlemlerini yapar.
-* Offline mesajları kaydetme ve çekme (Store & Forward) mantığını işletir.
-* Tüm kullanıcıların anahtarlarını sunucuya sağlar.
-
-### 3. `Server.java`
-* Merkezi dağıtım birimidir.
-* Kullanıcılar bağlandığında **Anahtar Değişimi (Key Exchange)** protokolünü başlatır.
-* Veritabanındaki tüm Public Key'leri yeni bağlanan kullanıcıya gönderir.
-* Mesajları hedefe yönlendirir veya offline ise veritabanına yazar.
-
-### 4. `Client.java`
-* Kullanıcı arayüzünü (Konsol) sağlar.
-* Başlangıçta `{username}.key` dosyasını kontrol eder; varsa yükler, yoksa yeni üretir.
-* Sunucudan gelen `KEY_EXCHANGE` paketlerini dinler ve hafızasında (`keyDirectory`) tutar.
-* Mesajı göndermeden önce doğru anahtarı seçip şifreler.
+1.  **`RSA.java`:** Şifreleme motoru. Anahtar üretimi ve şifreleme/çözme işlemlerini yapar.
+2.  **`DatabaseManager.java`:** SQLite veritabanı bağlantısını yönetir. Kullanıcıları, grupları ve offline mesajları idare eder.
+3.  **`Server.java`** Mesajları yönlendirir. Mesaj içeriğini çözemez. İstemci bağlandığında veritabanından güncel grup ve kişi listesini çeker.
+4.  **`Client.java`:** Kullanıcı arayüzüdür. Mesajları göndermeden önce hedef kişinin (veya grup üyelerinin) anahtarlarıyla şifreler.
 
 ---
 
-## 💾 Veritabanı Şeması (Schema)
+## Veritabanı Şeması (Schema)
 
-Uygulama `chat.db` adlı SQLite veritabanını kullanır:
+Veri kalıcılığı için **SQLite** (`chat.db`) kullanılmaktadır. Projenin veritabanı yapısı aşağıdaki gibidir:
 
 ```sql
--- Kullanıcılar ve Açık Anahtarları
-CREATE TABLE users (
+-- 1. Kullanıcılar ve RSA Public Keyleri
+CREATE TABLE IF NOT EXISTS users (
     username TEXT PRIMARY KEY,
     public_key_n TEXT NOT NULL,
     public_key_e TEXT NOT NULL
 );
 
--- Mesaj Logları (İçerik değil, Hash saklanır)
-CREATE TABLE message_logs (
-    id INTEGER PRIMARY KEY,
-    sender TEXT,
-    target_name TEXT,
-    content_hash TEXT, -- SHA-256
-    timestamp DATETIME
+-- 2. Gruplar
+CREATE TABLE IF NOT EXISTS groups (
+    group_name TEXT PRIMARY KEY
 );
 
--- Offline Mesaj Kuyruğu (Şifreli İçerik Saklanır)
-CREATE TABLE offline_queue (
-    id INTEGER PRIMARY KEY,
-    target_user TEXT,
+-- 3. Grup Üyeleri (Many-to-Many İlişki)
+CREATE TABLE IF NOT EXISTS group_members (
+    group_name TEXT,
+    username TEXT,
+    PRIMARY KEY (group_name, username),
+    FOREIGN KEY(group_name) REFERENCES groups(group_name),
+    FOREIGN KEY(username) REFERENCES users(username)
+);
+
+-- 4. Mesaj Logları (İçerik GİZLİ, sadece kanıt/log amaçlı)
+CREATE TABLE IF NOT EXISTS message_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     sender TEXT,
-    encrypted_content TEXT, -- Sunucunun okuyamadığı veri
-    timestamp DATETIME
+    target_type TEXT, -- Değerler: 'USER', 'GROUP', 'ALL'
+    target_name TEXT,
+    content_hash TEXT, -- Mesajın SHA-256 imzası
+    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 5. Offline Mesaj Kuyruğu (Şifreli İçerik Saklanır)
+CREATE TABLE IF NOT EXISTS offline_queue (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_user TEXT,      -- Kime teslim edilecek?
+    sender TEXT,           -- Kim attı?
+    encrypted_content TEXT, -- Sunucunun okuyamadığı şifreli veri
+    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 ```
+## Gerçeklenenler
+1. sunucuya bağlı tüm kullanıcılara bir kullanıcnın mesaj göndermesi
+2. bir grup kullanıcıya bir kullanıcnın mesaj göndermesi
+3. kullanıcın,tek bir kullanıcıya mesaj göndermeesi
 
-## 🧪 Test Edilecek Senaryolar ve Kontrol Listesi (To-Do)
+## Geliştirlbilinecek kısımlar
 
-Projenin **1-e-1 (Kişisel)** mesajlaşma ve offline kayıt özellikleri doğrulanmıştır. Aşağıdaki **Grup** ve **Broadcast (@everyone)** senaryolarının test edilmesi ve şifreleme mantığının doğrulanması gerekmektedir.
 
-### 1. Gruba Mesaj + Offline Üye Kontrolü
-* **Senaryo:** Gönderici `@engineers` grubuna mesaj attığında, gruptaki üyelerin bir kısmı online, bir kısmı offline ise.
-* **Beklenen Davranış:**
-    * Online üyeler mesajı anında almalı.
-    * Offline üyeler için sunucu `offline_queue` tablosuna kayıt açmalı.
-* **Kontrol Maddeleri:**
-    - [ ] Veritabanında `offline_queue` tablosuna, gruptaki offline kişi sayısı kadar satır eklendi mi?
-    - [ ] Offline kişi giriş yaptığında mesajı başarıyla çözebiliyor mu? (Şifreleme anahtarı uyumu kontrol edilmeli).
-    - [ ] Sunucu geri bildirim olarak göndericiye "X kişisi offline, kaydedildi" bilgisini dönüyor mu?
+## ***Kurulum ve Uygulama bilgisi***
+1. Proje dizininde SQLite JDBC sürücüsünün olduğundan emin olun.(githubdaki sqlitee jar dosyasını kullanınız)
 
-### 2. Herkese Mesaj (@everyone) + Offline Üye Kontrolü
-* **Senaryo:** Gönderici `@everyone` etiketiyle tüm sisteme mesaj gönderdiğinde.
-* **Beklenen Davranış:**
-    * Sistemdeki tüm kayıtlı kullanıcılar (veritabanındaki `users` tablosu) hedeflenmeli.
-    * Sunucu, o an bağlı olmayan herkes için veritabanına mesajı kaydetmeli.
-* **Kontrol Maddeleri:**
-    - [ ] Sunucu döngüsünün, sadece o an bağlı olanları değil, tüm veritabanı kullanıcılarını kapsadığı doğrulandı mı?
-    - [ ] Çok sayıda kullanıcı offline olduğunda veritabanı yazma performansı ve sırası (FIFO) düzgün çalışıyor mu?
-    - [ ] Sonradan sisteme giren kullanıcı, `@everyone` mesajını "Genel Duyuru" olarak mı yoksa kişisel mesaj formatında mı görüyor?
+2. Sunucuyu Başlat: Server.java dosyasını çalıştırın. (İlk açılışta initDB çalışarak chat.db dosyasını ve tabloları oluşturacaktır).
+
+3. İstemcileri Başlat: Farklı terminallerde istediğiniz kadar Client.java çalıştırın.
+
+4. Kullanıcı adı girerek sisteme dahil olun.
+
+Bir kullanıcının sisteme ilk girişi ise önce sisteme girip sonra mesaj 
+Gruplar önceden tanımlanmıştır.
+(şimdilik hardcode şeklinde umut isimli kullanıcı veri tabanına kaydoldduğu zaman otomatik olarka gamer ve engineeer grubuna dahil olmaktadır)
+
+###  Geliştirme ve iyileştrime
+1. kişiler parola ile giriş yaapabilmeli 
+2. belki dışardan grup ekleem yapılmalı belki
+3. server feedback geeri ekleenebilir

@@ -3,7 +3,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.security.MessageDigest;
 import java.math.BigInteger;
-
+import java.util.Map;
+import java.util.HashMap;
 public class DatabaseManager {
 
     // Veritabanı bağlantısını kurar
@@ -104,40 +105,14 @@ public class DatabaseManager {
         return null;
     }
 // ön veri ekleme
-    public void setupDemoData() {
-        System.out.println("Demo verileri yükleniyor...");
+public void setupDemoData() {
+    System.out.println("Demo verileri yükleniyor...");
 
-        // 1. Grupları Oluştur
-        createGroup("engineers");
-        createGroup("gamers");
-
-        // 2. Kullanıcıları "users" tablosuna (Dummy Key ile) ekle
-        // Not: Gerçekte kullanıcı bağlandığında kendi Key'ini günceller.
-        // Şimdilik yer tutucu olarak ekliyoruz ki offline mesaj atılabilsin.
-        String dummyN = "12345";
-        String dummyE = "65537";
-        String[] users = {"umut", "muhammet", "enes", "ömer", "ali"};
-
-        for (String u : users) {
-            registerUser(u, new java.math.BigInteger(dummyN), new java.math.BigInteger(dummyE));
-        }
-
-        // 3. Üyeleri Gruplara Dağıt
-        // Engineers: Umut, Muhammet
-        addGroupMember("engineers", "umut");
-        addGroupMember("engineers", "muhammet");
-
-        // Gamers: Enes, Ömer, Ali
-        addGroupMember("gamers", "enes");
-        addGroupMember("gamers", "ömer");
-        addGroupMember("gamers", "ali");
-
-        // Herkesi "gamers"a da ekleyelim mi? Veya karışık olsun:
-        addGroupMember("gamers", "umut"); // Umut hem mühendis hem oyuncu olsun
-
-        System.out.println("Demo verileri hazır!");
-        System.out.println("Gruplar: engineers (umut, muhammet), gamers (enes, ömer, ali, umut)");
-    }
+    // 1. Grupları Oluştur (Burası kalsın, sorun yok)
+    createGroup("engineers");
+    createGroup("gamers");
+    System.out.println("Demo grupları hazırlandı. Kullanıcıların giriş yapması bekleniyor.");
+}
 
     // ---------------- GRUP İŞLEMLERİ ----------------
 
@@ -176,6 +151,30 @@ public class DatabaseManager {
             System.out.println(e.getMessage());
         }
         return members;
+    }
+
+    // Tüm grupları ve üyelerini getirir: Map<GrupAdı, "uye1,uye2,uye3">
+    public Map<String, String> getAllGroupsAndMembers() {
+        Map<String, String> groups = new HashMap<>();
+        // group_members tablosunu sorgula: group_name ve username
+        String sql = "SELECT group_name, username FROM group_members";
+
+        try (Connection conn = this.connect(); Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                String gName = rs.getString("group_name");
+                String uName = rs.getString("username");
+
+                // Eğer grup map'te varsa üstüne ekle, yoksa yeni başlat
+                if (groups.containsKey(gName)) {
+                    groups.put(gName, groups.get(gName) + "," + uName);
+                } else {
+                    groups.put(gName, uName);
+                }
+            }
+        } catch (SQLException e) {
+            System.out.println("Grup listesi hatası: " + e.getMessage());
+        }
+        return groups;
     }
 
     // ---------------- MESAJ LOGLAMA VE OFFLINE KUYRUK ----------------
@@ -239,7 +238,7 @@ public class DatabaseManager {
         return messages;
     }
 
-    // Helper: SHA-256 Hash Fonksiyonu
+    //SHA-256 Hash Fonksiyonu
     private String sha256(String base) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -274,4 +273,7 @@ public class DatabaseManager {
         }
         return userKeys;
     }
+
+
+
 }

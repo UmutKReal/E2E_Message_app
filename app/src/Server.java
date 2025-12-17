@@ -10,9 +10,9 @@ public class Server {
     public static void main(String[] args) throws IOException {
         ServerSocket serverSocket = new ServerSocket(12345);
         dbManager.initDB();
-        dbManager.setupDemoData(); // <--- DEMO VERİLERİNİ YÜKLE
+        dbManager.setupDemoData(); // Grupları (engineers, gamers) oluşturur
 
-        System.out.println("Sunucu başlatıldı. Hazır gruplar ve kullanıcılar yüklendi.");
+        System.out.println("Sunucu başlatıldı. Bağlantılar bekleniyor...");
 
         while (true) {
             Socket socket = serverSocket.accept();
@@ -35,29 +35,42 @@ public class Server {
                 out = new ObjectOutputStream(socket.getOutputStream());
                 in = new ObjectInputStream(socket.getInputStream());
 
-                // Login
+                // 1. LOGIN İŞLEMLERİ
                 username = (String) in.readObject();
                 pubN = (BigInteger) in.readObject();
                 pubE = (BigInteger) in.readObject();
 
+                System.out.println(username + " giriş yaptı.");
 
-                System.out.println(username + " online oldu.");
+                // 2. VERİTABANI GÜNCELLEME (ANAHTARLARI KAYDET)
+                // Kullanıcının adını ve anahtarını veritabanındaki users tablosuna kaydediyor
+                dbManager.registerUser(username, pubN, pubE);
 
-                // DÜZELTME: Sadece online olanları değil, DB'deki HERKESİN anahtarını gönder.
-                // Böylece offline kişiye de doğru şifreli mesaj atılabilir.
+                // --- EKLENEN KISIM 1: OTOMATİK GRUP ATAMA (DEMO) ---
+                // Veritabanı sıfırlandığı için kullanıcıları kodla gruba ekliyoruz.
+                // Herkesi 'gamers' grubuna ekleyelim ki test kolay olsun:
+                dbManager.addGroupMember("gamers", username);
+
+                // Umut ve Muhammet'i ek olarak engineers'a ekleyelim:
+                if(username.equals("umut") || username.equals("muhammet")) {
+                    dbManager.addGroupMember("engineers", username);
+                }
+                // ----------------------------------------------------
+                //////////////////////////////////sıkıntılı biraz
+                // 3. ANAHTARLARI PAYLAŞ (KEY EXCHANGE)
+                // Yeni gelene herkesin anahtarını ver
                 List<String> allKeys = dbManager.getAllUsersKeys();
                 for (String keyInfo : allKeys) {
-                    // keyInfo formatı: "enes:12345:6789"
-                    // Kendisi hariç diğer anahtarları gönder
                     if (!keyInfo.startsWith(username + ":")) {
                         out.writeObject("KEY_EXCHANGE");
                         out.writeObject(keyInfo);
                     }
                 }
 
-                // Ayrıca yeni gelen kişiyi (beni) de diğer ONLINE olanlara duyur
+                // Diğerlerine yeni geleni tanıt
                 synchronized (clients) {
                     for (ClientHandler client : clients.values()) {
+                        // Kendisi hariç diğerlerine
                         if (!client.username.equals(this.username)) {
                             client.out.writeObject("KEY_EXCHANGE");
                             client.out.writeObject(this.username + ":" + this.pubN + ":" + this.pubE);
@@ -65,13 +78,15 @@ public class Server {
                     }
                 }
 
-                // Kullanıcı Key'ini güncelle (Demo verisindeki dummy key yerine gerçeği gelsin)
-                dbManager.registerUser(username, pubN, pubE);
-
                 synchronized (clients) { clients.put(username, this); }
-                System.out.println(username + " online oldu.");
 
-                // Offline Mesajları Teslim Et
+                // --- EKLENEN KISIM 2: GRUP BİLGİSİNİ HERKESE YAY ---
+                // Yeni biri gruba girdiği için listenin güncel halini HERKESE yolluyoruz.
+                // Böylece Umut online iken Enes gelirse, Umut'un listesine Enes de eklenir.
+                broadcastGroupUpdates();
+                // ---------------------------------------------------
+
+                // 4. OFFLINE MESAJLARI TESLİM ET
                 List<String> offlineMessages = dbManager.getAndClearOfflineMessages(username);
                 if (!offlineMessages.isEmpty()) {
                     out.writeObject("SERVER");
@@ -85,73 +100,61 @@ public class Server {
 
                 // --- MESAJ DÖNGÜSÜ ---
                 while (true) {
-                    String target = (String) in.readObject(); // Örn: "engineers" veya "muhammet"
+                    String target = (String) in.readObject();
                     String content = (String) in.readObject();
 
-                    // LOGLAMA
-                    dbManager.logMessage(username, "MSG", target, content);
+                    // Loglama
+                    dbManager.logMessage(username, "USER", target, content);
 
-                    // Hedef Listesini Belirle
-                    List<String> targetUsers = new ArrayList<>();
-
-                    if (target.equalsIgnoreCase("everyone")) {
-                        // Veritabanındaki TÜM kullanıcıları çekmemiz lazım ama
-                        // basitlik için online olanlar + DB'deki demo kullanıcıları hedefleyelim
-                        // Burada manuel listeyi kullanıyoruz senaryo gereği:
-                        targetUsers.addAll(Arrays.asList("umut", "muhammet", "enes", "ömer", "ali"));
-                    }
-                    else if (isGroup(target)) {
-                        // Veritabanından grup üyelerini çek
-                        targetUsers = dbManager.getGroupMembers(target);
-                    }
-                    else {
-                        // Tekil Kullanıcı
-                        targetUsers.add(target);
-                    }
-
-                    // Mesajı Dağıt ve Rapor Ver
-                    for (String targetUser : targetUsers) {
-                        if (targetUser.equals(username)) continue; // Kendine atma
-
-                        sendToUser(targetUser, content, target.equalsIgnoreCase("everyone") ? "everyone" : target);
-                    }
+                    // Hedefe Yolla
+                    sendToUser(target, content);
                 }
 
             } catch (Exception e) {
-                System.out.println(username + " düştü.");
+                System.out.println(username + " ayrıldı.");
             } finally {
                 synchronized (clients) { clients.remove(username); }
             }
         }
 
-        // Yardımcı Metot: Mesajı Gönder veya Kaydet
-        private void sendToUser(String targetUser, String content, String context) throws IOException {
+        // --- YENİ YARDIMCI METOT: GRUPLARI HERKESE GÖNDER ---
+        private void broadcastGroupUpdates() {
+            Map<String, String> allGroups = dbManager.getAllGroupsAndMembers();
+
+            synchronized (clients) {
+                for (ClientHandler client : clients.values()) {
+                    try {
+                        for (Map.Entry<String, String> entry : allGroups.entrySet()) {
+                            // "GROUP_UPDATE"
+                            // "gamers:umut,enes,ali"
+                            client.out.writeObject("GROUP_UPDATE");
+                            client.out.writeObject(entry.getKey() + ":" + entry.getValue());
+                            client.out.flush(); // Garanti olsun diye flush
+                        }
+                    } catch (IOException e) {
+                        System.out.println("Grup güncelleme hatası: " + e.getMessage());
+                    }
+                }
+            }
+        }
+
+        private void sendToUser(String targetUser, String content) throws IOException {
             ClientHandler targetClient;
             synchronized (clients) {
                 targetClient = clients.get(targetUser);
             }
 
             if (targetClient != null) {
-                // KULLANICI ONLİNE
-                targetClient.out.writeObject(username + " (@" + context + ")");
+                // ONLINE
+                targetClient.out.writeObject(username);
                 targetClient.out.writeObject(content);
-
-                // Gönderene Rapor Ver
-                out.writeObject("SERVER");
-                out.writeObject("-> Mesaj " + targetUser + " kişisine iletildi.");
             } else {
-                // KULLANICI OFFLINE
-                dbManager.addOfflineMessage(targetUser, username + " (@" + context + ")", content);
-
-                // Gönderene Rapor Ver
-                out.writeObject("SERVER");
-                out.writeObject("-> " + targetUser + " şu an çevrimdışı. Mesaj kaydedildi.");
+                // OFFLINE
+                dbManager.addOfflineMessage(targetUser, username, content);
+                // Geri bildirim (İsteğe bağlı)
+                // out.writeObject("SERVER");
+                // out.writeObject("-> " + targetUser + " çevrimdışı, mesaj kaydedildi.");
             }
-        }
-
-        private boolean isGroup(String name) {
-            // Basit kontrol, normalde DB'den "groups" tablosuna bakılır
-            return name.equals("engineers") || name.equals("gamers");
         }
     }
 }

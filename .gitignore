@@ -14,7 +14,6 @@ bin/
 # --- PROJE ÖZEL DOSYALARI (KRİTİK) ---
 # 1. Veritabanı dosyası github'a gitmemeli (Local test verileri)
 *.db
-chat.db
 
 # 2. GÜVENLİK: RSA Anahtar dosyaları ASLA gitmemeli!
 # Herkes kendi bilgisayarında kendi anahtarını üretmeli.
