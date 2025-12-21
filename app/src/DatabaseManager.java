@@ -77,7 +77,7 @@ public class DatabaseManager {
     // ---------------- KULLANICI İŞLEMLERİ ----------------
 
     // Kullanıcı ilk bağlandığında Key'lerini kaydeder
-    public void registerUser(String username, BigInteger n, BigInteger e) {
+    public void registerUser(String username, BigInteger n, BigInteger e){
         String sql = "INSERT OR REPLACE INTO users(username, public_key_n, public_key_e) VALUES(?,?,?)";
         try (Connection conn = this.connect(); PreparedStatement pstmt = conn.prepareStatement(sql)) {
             pstmt.setString(1, username);

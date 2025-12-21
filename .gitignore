@@ -20,3 +20,7 @@ bin/
 *.key
 
 # --- Kütüphaneler (Opsiyonel) ---
+
+
+#chat history 
+*.txt

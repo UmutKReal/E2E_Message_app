@@ -12,6 +12,7 @@ public class Client {
     private static Map<String, String[]> groupDefinitions = new HashMap<>();
     private static RSA rsa;
     private static String myUsername;
+    private static MessageStorage messageStorage;
 
     // "throws Exception" ekleyerek Java'nın katı kurallarını aştık
     public static void main(String[] args) throws Exception {
@@ -20,6 +21,7 @@ public class Client {
         System.out.println("=== GÜVENLİ MESAJLAŞMA SİSTEMİ ===");
         System.out.print("Kullanıcı Adınız (örn: umut,enes,muhammet,ali,ömer): ");
         myUsername = scanner.nextLine();
+        messageStorage = new MessageStorage(myUsername);
 
         try {
             // 1. RSA Anahtarların yoksa Üret (1024 bit), varsa dosyadan çek
@@ -103,6 +105,7 @@ public class Client {
                             // KULLANICI MESAJI (ŞİFRELİ)
                             try {
                                 String decrypted = rsa.decrypt(content);
+                                messageStorage.logReceivedMessage(sender, decrypted);
                                 System.out.println("\n[" + sender + "]: " + decrypted);
                             } catch (Exception e) {
                                 System.out.println("\n[" + sender + "] (Şifreli/Çözülemedi): " + content);
@@ -162,6 +165,12 @@ public class Client {
                     continue;
                 }
 
+                // --- YENİ KOMUT: MESAJ GEÇMİŞİ ---
+                if (input.equalsIgnoreCase("/history")) {
+                    System.out.println(messageStorage.getHistory());
+                    continue;
+                }
+
                 if (input.startsWith("@")) {
                     String[] parts = input.split(" ", 2);
 
@@ -209,6 +218,9 @@ public class Client {
                         continue; // Döngü başına dön
                     }
 
+                    // Gönderilen mesajı kaydet (dispatch öncesi, tek seferlik)
+                    messageStorage.logSentMessage("@" + target, rawMessage);
+
                     // LİSTEDEKİ HERKES İÇİN TEK TEK ŞİFRELE VE YOLLA
                     for (Map.Entry<String, String> entry : dispatchList.entrySet()) {
                         String receiver = entry.getKey();
@@ -251,9 +263,10 @@ public class Client {
         System.out.println("1. Herkese Mesaj:   @everyone Merhaba arkadaşlar");
         System.out.println("2. Gruba Mesaj:     @engineers Toplantı var mı?");
         System.out.println("3. Kişiye Mesaj:    @enes Akşam geliyor musun?");
-        System.out.println("4. Grupları Gör:    /groups  <-- YENİ");
-        System.out.println("5. Kişileri Gör:    /users   <-- YENİ");
-        System.out.println("6. Çıkış:           /exit");
+        System.out.println("4. Grupları Gör:    /groups");
+        System.out.println("5. Kişileri Gör:    /users");
+        System.out.println("6. Mesaj Geçmişi:   /history");
+        System.out.println("7. Çıkış:           /exit");
         System.out.println("------------------\n");
     }
 }
