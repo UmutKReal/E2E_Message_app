@@ -103,6 +103,33 @@ public class Server {
                     String target = (String) in.readObject();
                     String content = (String) in.readObject();
 
+                    // --- YENİ: GRUP OLUŞTURMA İSTEĞİ ---
+                    if (target.equals("CREATE_GROUP")) {
+                        // Format: "grupadi:uye1,uye2,uye3"
+                        String[] parts = content.split(":", 2);
+                        String groupName = parts[0];
+                        String[] members = parts[1].split(",");
+                        
+                        // Grubu oluştur
+                        dbManager.createGroup(groupName);
+                        
+                        // Üyeleri ekle
+                        for (String member : members) {
+                            dbManager.addGroupMember(groupName, member.trim());
+                        }
+                        
+                        System.out.println("Yeni grup oluşturuldu: " + groupName + " - Üyeler: " + parts[1]);
+                        
+                        // Tüm bağlı istemcilere grup güncellemesi gönder
+                        broadcastGroupUpdates();
+                        
+                        // Oluşturan kişiye onay mesajı gönder
+                        out.writeObject("SERVER");
+                        out.writeObject("'" + groupName + "' grubu başarıyla oluşturuldu!");
+                        out.flush();
+                        continue;
+                    }
+
                     // Loglama
                     dbManager.logMessage(username, "USER", target, content);
 

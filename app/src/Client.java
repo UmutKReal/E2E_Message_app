@@ -14,7 +14,16 @@ public class Client {
     private static String myUsername;
     private static MessageStorage messageStorage;
 
-    // "throws Exception" ekleyerek Java'nın katı kurallarını aştık
+    // Kullanıcının bir gruba üye olup olmadığını kontrol eder
+    private static boolean isMemberOf(String groupName) {
+        if (!groupDefinitions.containsKey(groupName)) return false;
+        String[] members = groupDefinitions.get(groupName);
+        for (String member : members) {
+            if (member.equals(myUsername)) return true;
+        }
+        return false;
+    }
+
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
 
@@ -135,21 +144,25 @@ public class Client {
 
                 // --- YENİ KOMUT: GRUPLARI LİSTELE ---
                 if (input.equalsIgnoreCase("/groups")) {
-                    System.out.println("\n=== GRUP LİSTESİ VE ÜYELER ===");
-                    if (groupDefinitions.isEmpty()) {
-                        System.out.println(">> Henüz tanımlı grup yok.");
-                    } else {
-                        for (Map.Entry<String, String[]> entry : groupDefinitions.entrySet()) {
-                            String groupName = entry.getKey();
-                            String[] members = entry.getValue();
+                    System.out.println("\n=== ÜYESİ OLDUĞUNUZ GRUPLAR ===");
+                    boolean foundAny = false;
+                    for (Map.Entry<String, String[]> entry : groupDefinitions.entrySet()) {
+                        String groupName = entry.getKey();
+                        String[] members = entry.getValue();
 
-                            // Diziyi güzel bir stringe çevir: [ali, veli] -> "ali, veli"
-                            String memberList = String.join(", ", members);
+                        // Sadece üyesi olduğumuz grupları göster
+                        if (!isMemberOf(groupName)) continue;
+                        foundAny = true;
 
-                            System.out.println("Grup: " + groupName);
-                            System.out.println("Üyeler: " + memberList);
-                            System.out.println("-----------------------------");
-                        }
+                        // Diziyi güzel bir stringe çevir: [ali, veli] -> "ali, veli"
+                        String memberList = String.join(", ", members);
+
+                        System.out.println("Grup: " + groupName);
+                        System.out.println("Üyeler: " + memberList);
+                        System.out.println("-----------------------------");
+                    }
+                    if (!foundAny) {
+                        System.out.println(">> Henüz üyesi olduğunuz bir grup yok.");
                     }
                     continue;
                 }
@@ -168,6 +181,30 @@ public class Client {
                 // --- YENİ KOMUT: MESAJ GEÇMİŞİ ---
                 if (input.equalsIgnoreCase("/history")) {
                     System.out.println(messageStorage.getHistory());
+                    continue;
+                }
+
+                // --- YENİ KOMUT: GRUP OLUŞTUR ---
+                if (input.startsWith("/create ")) {
+                    String[] parts = input.substring(8).split(" ", 2);
+                    if (parts.length < 2) {
+                        System.out.println("HATA: Kullanım: /create grupadi uye1,uye2,uye3");
+                        continue;
+                    }
+                    String groupName = parts[0];
+                    String members = parts[1];
+                    
+                    // Kendimizi otomatik ekle (eğer listede yoksa)
+                    if (!members.contains(myUsername)) {
+                        members = myUsername + "," + members;
+                    }
+                    
+                    // Sunucuya grup oluşturma isteği gönder
+                    out.writeObject("CREATE_GROUP");
+                    out.writeObject(groupName + ":" + members);
+                    out.flush();
+                    
+                    System.out.println(">> Grup oluşturma isteği gönderildi: " + groupName);
                     continue;
                 }
 
@@ -197,6 +234,12 @@ public class Client {
                     }
                     // 2. SENARYO: GRUBA (@gamers)
                     else if (groupDefinitions.containsKey(target)) {
+                        // Üyelik kontrolü: Sadece grup üyeleri mesaj atabilir
+                        if (!isMemberOf(target)) {
+                            System.out.println("!!! HATA: '" + target + "' grubunun üyesi değilsiniz.");
+                            System.out.println("    Sadece üyesi olduğunuz gruplara mesaj atabilirsiniz.");
+                            continue;
+                        }
                         String[] members = groupDefinitions.get(target);
                         for (String member : members) {
                             if (!member.equals(myUsername)) {
@@ -266,7 +309,8 @@ public class Client {
         System.out.println("4. Grupları Gör:    /groups");
         System.out.println("5. Kişileri Gör:    /users");
         System.out.println("6. Mesaj Geçmişi:   /history");
-        System.out.println("7. Çıkış:           /exit");
+        System.out.println("7. Grup Oluştur:    /create mygroup ali,enes,umut");
+        System.out.println("8. Çıkış:           /exit");
         System.out.println("------------------\n");
     }
 }
